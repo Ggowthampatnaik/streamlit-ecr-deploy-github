@@ -1,0 +1,58 @@
+name: Docker Build and Deploy to ECS
+
+on:
+  workflow_dispatch:
+    inputs:
+      aws_environment:
+        description: "Choose Environment"
+        type: choice
+        options: ['dev', 'stage', 'prod']
+        default: 'dev'
+        required: true
+      instance_count:
+        description: 'Number of EC2 instances (1-2)'
+        type: choice
+        options: ['1', '2']
+        default: '1'
+        required: true
+  push:
+    branches:
+      - EX-FleetAnalysis-Deploy-Ag
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  SetupEnvVars:
+    runs-on: ubuntu-latest
+    environment: ${{ github.event.inputs.aws_environment || 'dev' }}
+    outputs:
+      account_num: ${{ steps.account_num_step.outputs.account_num }}
+    steps:
+      - name: Set Account Number
+        id: account_num_step
+        run: echo "account_num=${{vars.ACCOUNT_NUM}}" >> "$GITHUB_OUTPUT"
+
+  debug:
+    runs-on: ubuntu-latest
+    needs: SetupEnvVars
+    steps:
+      - name: Debug propagated account_num
+        run: |
+          echo "Received account_num = ${{ needs.SetupEnvVars.outputs.account_num }}"
+      - name: Debug ACCOUNT_NUM
+        run: echo "vars.ACCOUNT_NUM = ${{ vars.ACCOUNT_NUM }}"
+
+  dockerBuild:
+    needs: SetupEnvVars
+    uses: Signet-sd/CICD-Templates/.github/workflows/dockerBuild.yml@main
+    with:
+      environment: ${{ github.event.inputs.aws_environment || 'dev'}}
+      awsRoleToAssume: arn:aws:iam::${{ needs.SetupEnvVars.outputs.account_num }}:role/signet-gha-eahse-oidc-role
+      ECRRepository: signet-simple
+      createECR: true
+      workingDirectory: "./app"
+      dockerImageName: ${{ needs.SetupEnvVars.outputs.account_num }}.dkr.ecr.us-east-2.amazonaws.com/signet-simple:${{ github.run_number }}
+    secrets:
+      orcaSecurityApiToken: ${{ secrets.ORCA_SECURITY_API_TOKEN }}
